@@ -1,0 +1,80 @@
+---
+- name: Provision host
+  hosts: all
+  become: true
+  gather_facts: true
+
+  vars:
+    wordpress_prefix: "wp_"
+    database_prefix: "db_"
+
+  pre_tasks:
+    - name: Capture SSH user
+      ansible.builtin.set_fact:
+        ssh_user: "{{ ansible_user }}"
+
+    - name: Load site config
+      ansible.builtin.set_fact:
+        sites_config: "{{ lookup('file', sites_file) | from_yaml }}"
+      no_log: true
+
+    - name: Publish site config
+      ansible.builtin.set_fact:
+        sites_available: "{{ sites_config.sites }}"
+        email_address: "{{ sites_config.email_address | default('') }}"
+        root_password_ok: "{{ sites_config.mysql_root_password | default('') | length > 0 }}"
+      no_log: true
+
+    - name: Index sites
+      ansible.builtin.set_fact:
+        site_list: "{{ site_list | default([]) + [public_site] }}"
+        invalid_sites: >-
+          {{ invalid_sites | default([]) + ([item.key]
+          if (
+            item.key is not match('^[a-z][a-z0-9_]*$') or
+            item.value.domain | default('') is not match('^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$') or
+            item.value.admin_user | default('') | length == 0 or
+            item.value.admin_password | default('') | length == 0 or
+            item.value.db_user | default('') is not match('^[A-Za-z0-9_]+$') or
+            item.value.db_password | default('') | length == 0
+          )
+          else []) }}
+      vars:
+        public_site:
+          key: "{{ item.key }}"
+          domain: "{{ item.value.domain | default('') }}"
+          multisite: "{{ item.value.multisite | default(false) | bool }}"
+          theme_repo: "{{ item.value.theme_repo | default('') }}"
+      loop: "{{ sites_config.sites | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      no_log: true
+
+    - name: Validate site config
+      ansible.builtin.assert:
+        that:
+          - email_address | length > 0
+          - root_password_ok | bool
+          - sites_available | length > 0
+          - invalid_sites | default([]) | length == 0
+        fail_msg: >-
+          tf/sites.yml needs email_address, mysql_root_password, and at least
+          one valid site. Invalid sites: {{ invalid_sites | default([]) | join(', ') }}.
+          Each site needs a lowercase key and domain, admin_user, admin_password,
+          db_user, and db_password.
+
+  tasks:
+    - name: Packages
+      ansible.builtin.import_tasks: tasks/packages.yml
+    - name: SSH
+      ansible.builtin.import_tasks: tasks/ssh.yml
+    - name: Firewall
+      ansible.builtin.import_tasks: tasks/firewall.yml
+    - name: Users
+      ansible.builtin.import_tasks: tasks/users.yml
+    - name: Docker
+      ansible.builtin.import_tasks: tasks/docker.yml
+    - name: WordPress
+      ansible.builtin.import_tasks: tasks/wordpress.yml
+    - name: WordPress setup
+      ansible.builtin.import_tasks: tasks/wordpress-setup.yml

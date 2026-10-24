@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DOCKER_DIR="$HOME/stuff/docker"
+STAGING=true
+
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		--production) STAGING=false; shift ;;
+		*) echo "Unknown argument: $1" >&2; exit 1 ;;
+	esac
+done
+
+if ! docker info > /dev/null 2>&1; then
+	echo "Error: cannot connect to Docker. You may need to log out and back in for docker group membership to take effect." >&2
+	exit 1
+fi
+
+if ! docker compose --file "$DOCKER_DIR/docker-compose.yml" ps --status running --quiet nginx | grep -q .; then
+	echo "Error: nginx is not running. Start the stack with 'docker compose up -d' before issuing certs." >&2
+	exit 1
+fi
+
+CERTBOT_ARGS=(certonly --webroot --agree-tos --no-eff-email)
+
+if $STAGING; then
+	echo "Issuing staging certificates (not trusted by browsers)."
+	echo "Run with --production once staging succeeds to get real certs."
+	echo ""
+	CERTBOT_ARGS+=(--staging --force-renewal)
+else
+	CERTBOT_ARGS+=(--force-renewal)
+fi
+
+{% for site_key, site in sites_available.items() %}
+echo "--- {{ site.domain }} ---"
+docker compose --file "$DOCKER_DIR/docker-compose.yml" run --rm --entrypoint certbot certbot \
+	"${CERTBOT_ARGS[@]}" \
+	--webroot-path=/var/www/html/{{ site.domain }} \
+	--email {{ email_address }} \
+	-d {{ site.domain }}
+echo ""
+{% endfor %}
+
+echo "Reloading nginx..."
+docker compose --file "$DOCKER_DIR/docker-compose.yml" exec nginx nginx -s reload
+echo "Done."

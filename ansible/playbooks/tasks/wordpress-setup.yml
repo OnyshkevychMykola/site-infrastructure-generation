@@ -1,0 +1,78 @@
+---
+- name: Wait until WordPress writes wp-config.php
+  ansible.builtin.shell: |
+    set -euo pipefail
+    containers=(
+    {% for site in site_list %}
+      {{ wordpress_prefix }}{{ site.key }}
+    {% endfor %}
+    )
+    for container in "${containers[@]}"; do
+      ready=0
+      for _ in $(seq 1 60); do
+        if docker exec "$container" test -f /var/www/html/wp-config.php; then
+          ready=1
+          break
+        fi
+        sleep 5
+      done
+      if [[ "$ready" -ne 1 ]]; then
+        echo "Timed out waiting for ${container}" >&2
+        exit 1
+      fi
+    done
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Clone theme repositories
+  ansible.builtin.git:
+    repo: "{{ item.theme_repo }}"
+    dest: "/tmp/wp-theme-{{ item.key }}"
+    depth: 1
+    force: true
+  loop: "{{ site_list }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: item.theme_repo | length > 0
+
+- name: Copy themes into WordPress
+  ansible.builtin.shell: |
+    set -euo pipefail
+    container="{{ wordpress_prefix }}{{ item.key }}"
+    theme_dir="/var/www/html/wp-content/themes/{{ item.key }}"
+    docker exec "$container" rm -rf "$theme_dir"
+    docker exec "$container" mkdir -p "$theme_dir"
+    tar -C "/tmp/wp-theme-{{ item.key }}" --exclude .git -cf - . \
+      | docker exec -i "$container" tar -xC "$theme_dir"
+    docker exec "$container" chown -R 33:33 "$theme_dir"
+  args:
+    executable: /bin/bash
+  loop: "{{ site_list }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: item.theme_repo | length > 0
+  changed_when: true
+
+- name: Render WordPress admin env
+  ansible.builtin.template:
+    src: wp-admin.env.j2
+    dest: "/home/{{ ssh_user }}/stuff/docker/wp-admin.env"
+    owner: "{{ ssh_user }}"
+    group: "{{ ssh_user }}"
+    mode: "0600"
+  no_log: true
+
+- name: Render WordPress setup script
+  ansible.builtin.template:
+    src: setup-wordpress.bash.j2
+    dest: "/home/{{ ssh_user }}/stuff/setup-wordpress.bash"
+    owner: "{{ ssh_user }}"
+    group: "{{ ssh_user }}"
+    mode: "0755"
+
+- name: Install and configure WordPress
+  ansible.builtin.command:
+    cmd: /usr/bin/bash /home/{{ ssh_user }}/stuff/setup-wordpress.bash
+  register: wp_setup
+  changed_when: "'Installed WordPress' in wp_setup.stdout"

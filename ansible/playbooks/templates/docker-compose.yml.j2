@@ -1,0 +1,123 @@
+services:
+  mariadb:
+    image: mariadb:12.2.2
+    container_name: mariadb
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MYSQL_ROOT_PASSWORD: $MYSQL_ROOT_PASSWORD
+{% for site_key, site in sites_available.items() %}
+      MYSQL_USER_{{ site_key }}: $MYSQL_USER_{{ site_key }}
+      MYSQL_PASSWORD_{{ site_key }}: $MYSQL_PASSWORD_{{ site_key }}
+{% endfor %}
+    volumes:
+      - mariadb:/var/lib/mysql
+      - /home/{{ ssh_user }}/stuff/docker/mariadb/initdb.d:/docker-entrypoint-initdb.d:ro
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+        reservations:
+          memory: 256M
+    networks:
+      - app-network
+
+{% for site_key, site in sites_available.items() %}
+  {{ wordpress_prefix }}{{ site_key }}:
+    depends_on:
+      - mariadb
+    image: wordpress:6.9.4-php8.5-fpm
+    container_name: {{ wordpress_prefix }}{{ site_key }}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WORDPRESS_DB_HOST: mariadb:3306
+      WORDPRESS_DB_NAME: {{ wordpress_prefix }}{{ database_prefix }}{{ site_key }}
+      WORDPRESS_DB_PASSWORD: $MYSQL_PASSWORD_{{ site_key }}
+      WORDPRESS_DB_USER: $MYSQL_USER_{{ site_key }}
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_MEMORY_LIMIT', '256M');
+        define('WP_MAX_MEMORY_LIMIT', '256M');
+{% if site.multisite | default(false) | bool %}
+        define('WP_ALLOW_MULTISITE', true);
+        define('MULTISITE', true);
+        define('SUBDOMAIN_INSTALL', false);
+        define('DOMAIN_CURRENT_SITE', '{{ site.domain }}');
+        define('PATH_CURRENT_SITE', '/');
+        define('SITE_ID_CURRENT_SITE', 1);
+        define('BLOG_ID_CURRENT_SITE', 1);
+{% endif %}
+    volumes:
+      - {{ wordpress_prefix }}{{ site_key }}:/var/www/html
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 128M
+    networks:
+      - app-network
+
+{% endfor %}
+  nginx:
+    depends_on:
+{% for site_key, site in sites_available.items() %}
+      - {{ wordpress_prefix }}{{ site_key }}
+{% endfor %}
+    image: nginx:1.28.3
+    container_name: nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certbot-etc:/etc/letsencrypt
+      - /home/{{ ssh_user }}/stuff/docker/nginx/conf.d:/etc/nginx/conf.d:ro
+{% for site_key, site in sites_available.items() %}
+      - {{ wordpress_prefix }}{{ site_key }}:/var/www/html/{{ site.domain }}
+{% endfor %}
+    deploy:
+      resources:
+        limits:
+          memory: 96M
+        reservations:
+          memory: 48M
+    networks:
+      - app-network
+
+  certbot:
+    image: certbot/certbot:v5.4.0
+    container_name: certbot
+    restart: unless-stopped
+    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
+    volumes:
+      - certbot-etc:/etc/letsencrypt
+{% for site_key, site in sites_available.items() %}
+      - {{ wordpress_prefix }}{{ site_key }}:/var/www/html/{{ site.domain }}
+{% endfor %}
+
+{% for site_key, site in sites_available.items() %}
+  wpcli_{{ site_key }}:
+    image: wordpress:cli-2.12.0-php8.5
+    profiles:
+      - cli
+    user: "33:33"
+    environment:
+      HOME: /tmp
+    volumes:
+      - {{ wordpress_prefix }}{{ site_key }}:/var/www/html
+    networks:
+      - app-network
+    restart: "no"
+
+{% endfor %}
+volumes:
+  certbot-etc:
+  mariadb:
+{% for site_key, site in sites_available.items() %}
+  {{ wordpress_prefix }}{{ site_key }}:
+{% endfor %}
+
+networks:
+  app-network:
+    driver: bridge

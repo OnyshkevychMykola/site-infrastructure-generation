@@ -1,0 +1,59 @@
+---
+- name: Configure UFW default deny incoming
+  ansible.builtin.command:
+    cmd: ufw default deny incoming
+  changed_when: true
+
+- name: Configure UFW default allow outgoing
+  ansible.builtin.command:
+    cmd: ufw default allow outgoing
+  changed_when: true
+
+- name: Configure UFW deny default SSH port
+  ansible.builtin.command:
+    cmd: ufw deny 22/tcp
+  changed_when: true
+
+- name: Configure UFW allow SSH on port 4444
+  ansible.builtin.command:
+    cmd: ufw allow 4444/tcp
+  changed_when: true
+
+- name: Configure UFW allow HTTP
+  ansible.builtin.command:
+    cmd: ufw allow 80/tcp
+  changed_when: true
+
+- name: Configure UFW allow HTTPS
+  ansible.builtin.command:
+    cmd: ufw allow 443/tcp
+  changed_when: true
+
+- name: Enable UFW logging
+  ansible.builtin.command:
+    cmd: ufw logging on
+  changed_when: true
+
+- name: Enable UFW
+  ansible.builtin.command:
+    cmd: ufw --force enable
+  changed_when: true
+
+- name: Configure fail2ban SSH jail
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/sshd.local
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [sshd]
+      enabled = true
+      port = 4444
+      banaction = ufw
+  register: fail2ban_jail
+
+- name: Restart fail2ban
+  ansible.builtin.systemd:
+    name: fail2ban
+    state: restarted
+  when: fail2ban_jail.changed

@@ -1,0 +1,57 @@
+#cloud-config
+
+## cloudinit logs are here:
+## /var/log/cloud-init.log - The actual process logs
+## /var/log/cloud-init-output.log - Any output produced
+
+package_upgrade: true
+packages:
+  - curl
+  - git
+
+timezone: ${timezone}
+
+fqdn: ${droplet_hostname}
+
+users:
+  - name: ${username}
+    gecos: ${user_full_name}
+    ssh-authorized-keys:
+      - ${public_ssh_key}
+    sudo: ['ALL=(ALL) NOPASSWD:ALL']
+    groups: sudo
+    shell: /bin/bash
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-hardening.conf
+    permissions: '0600'
+    content: |
+      Port 4444
+      PasswordAuthentication no
+      PermitEmptyPasswords no
+      TCPKeepAlive no
+      PermitRootLogin no
+      LogLevel VERBOSE
+      X11Forwarding no
+      AllowTcpForwarding no
+      AllowAgentForwarding no
+      MaxSessions 2
+      MaxAuthTries 2
+      ClientAliveCountMax 2
+      Compression no
+      AllowUsers ${username}
+
+runcmd:
+  - sed -i -E 's/^[[:space:]]*Port[[:space:]]+.*/#Port 22/' /etc/ssh/sshd_config
+  - sshd -t
+  - systemctl mask --now ssh.socket || true
+  - systemctl enable ssh
+  - systemctl restart ssh
+  - chattr +i /etc/hostname
+
+power_state:
+  mode: reboot
+  delay: "now"
+  message: "Goodbye!"
+  timeout: 30
+  condition: True

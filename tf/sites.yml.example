@@ -1,0 +1,20 @@
+email_address: admin@example.com
+mysql_root_password: "change-me-root"
+
+# site_key: lowercase letter, then letters, digits, or underscores.
+# domain: lowercase hostname. theme_repo root must contain style.css.
+# The theme is installed as wp-content/themes/<site_key> and activated.
+sites:
+  site_key:
+    domain: example.com
+    multisite: false
+    title: Example
+    admin_user: admin
+    admin_password: "change-me-admin"
+    admin_email: admin@example.com
+    db_user: wp_site_key
+    db_password: "change-me-db"
+    # theme_repo: https://github.com/example/theme.git
+    # additional_content_repo: https://github.com/example/content.git
+    # webroot_dirs:
+    #   - images

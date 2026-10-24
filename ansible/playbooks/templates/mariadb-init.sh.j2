@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Runs once when the MariaDB data directory is first initialized.
+set -euo pipefail
+
+sql_escape() {
+	local value="$1"
+	value=${value//\\/\\\\}
+	value=${value//\'/\'\'}
+	printf '%s' "$value"
+}
+
+{% for site_key, site in sites_available.items() %}
+user=$(sql_escape "${MYSQL_USER_{{ site_key }}}")
+pass=$(sql_escape "${MYSQL_PASSWORD_{{ site_key }}}")
+mariadb -uroot -p"${MYSQL_ROOT_PASSWORD}" <<EOF
+CREATE DATABASE IF NOT EXISTS \`{{ wordpress_prefix }}{{ database_prefix }}{{ site_key }}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS '${user}'@'%' IDENTIFIED BY '${pass}';
+GRANT ALL PRIVILEGES ON \`{{ wordpress_prefix }}{{ database_prefix }}{{ site_key }}\`.* TO '${user}'@'%';
+FLUSH PRIVILEGES;
+EOF
+
+{% endfor %}

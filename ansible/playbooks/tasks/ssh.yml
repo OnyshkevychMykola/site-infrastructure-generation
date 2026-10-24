@@ -1,0 +1,57 @@
+---
+- name: Comment SSH ports in the main sshd config
+  ansible.builtin.replace:
+    path: /etc/ssh/sshd_config
+    regexp: '^(\s*)Port\s+\d+\s*$'
+    replace: '#Port 22'
+  register: sshd_main
+
+- name: Deploy SSH hardening
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/99-hardening.conf
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      Port 4444
+      PasswordAuthentication no
+      PermitEmptyPasswords no
+      TCPKeepAlive no
+      PermitRootLogin no
+      LogLevel VERBOSE
+      X11Forwarding no
+      AllowTcpForwarding no
+      AllowAgentForwarding no
+      MaxSessions 2
+      MaxAuthTries 2
+      ClientAliveCountMax 2
+      Compression no
+      AllowUsers {{ ssh_user }}
+  register: sshd_dropin
+
+- name: Validate sshd configuration
+  ansible.builtin.command:
+    cmd: sshd -t
+  changed_when: false
+
+- name: Mask SSH socket activation
+  ansible.builtin.command:
+    cmd: systemctl mask --now ssh.socket
+  register: ssh_socket
+  changed_when: "'Created symlink' in ssh_socket.stdout"
+  failed_when: >
+    ssh_socket.rc != 0 and
+    'does not exist' not in (ssh_socket.stderr | default(''))
+
+- name: Restart SSH
+  ansible.builtin.systemd:
+    name: ssh
+    enabled: true
+    state: restarted
+  when: sshd_main.changed or sshd_dropin.changed or ssh_socket.changed
+
+- name: Wait for SSH
+  ansible.builtin.wait_for_connection:
+    delay: 2
+    timeout: 60
+  when: sshd_main.changed or sshd_dropin.changed or ssh_socket.changed

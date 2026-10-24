@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+docker_dir="/home/{{ ssh_user }}/stuff/docker"
+admin_env="${docker_dir}/wp-admin.env"
+
+if [[ ! -f "${admin_env}" ]]; then
+	echo "Missing ${admin_env}" >&2
+	exit 1
+fi
+
+# shellcheck disable=SC1090
+source "${admin_env}"
+
+wp() {
+	local site_key="$1"
+	shift
+	docker compose --file "${docker_dir}/docker-compose.yml" run --rm --no-deps -T \
+		"wpcli_${site_key}" \
+		"$@"
+}
+
+{% for site in site_list %}
+echo "--- {{ site.domain }} ---"
+{% if site.multisite | bool %}
+if wp {{ site.key }} core is-installed --network; then
+	echo "WordPress already installed for {{ site.domain }}"
+elif wp {{ site.key }} core is-installed; then
+	wp {{ site.key }} core multisite-convert --skip-config
+	echo "Installed WordPress for {{ site.domain }}"
+else
+	# shellcheck disable=SC2154
+	wp {{ site.key }} core multisite-install \
+		--skip-config \
+		--url="https://{{ site.domain }}" \
+		--title="${SITE_TITLE_{{ site.key }}}" \
+		--admin_user="${ADMIN_USER_{{ site.key }}}" \
+		--admin_password="${ADMIN_PASSWORD_{{ site.key }}}" \
+		--admin_email="${ADMIN_EMAIL_{{ site.key }}}" \
+		--skip-email
+	echo "Installed WordPress for {{ site.domain }}"
+fi
+{% else %}
+if wp {{ site.key }} core is-installed; then
+	echo "WordPress already installed for {{ site.domain }}"
+else
+	# shellcheck disable=SC2154
+	wp {{ site.key }} core install \
+		--url="https://{{ site.domain }}" \
+		--title="${SITE_TITLE_{{ site.key }}}" \
+		--admin_user="${ADMIN_USER_{{ site.key }}}" \
+		--admin_password="${ADMIN_PASSWORD_{{ site.key }}}" \
+		--admin_email="${ADMIN_EMAIL_{{ site.key }}}" \
+		--skip-email
+	echo "Installed WordPress for {{ site.domain }}"
+fi
+{% endif %}
+wp {{ site.key }} rewrite structure '/%postname%/'
+{% if site.theme_repo | length > 0 %}
+wp {{ site.key }} theme activate {{ site.key }}
+{% endif %}
+
+{% endfor %}
+echo "Done."
