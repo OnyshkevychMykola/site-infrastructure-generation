@@ -1,4 +1,6 @@
-# Claude Instructions
+# Agent instructions
+
+Instructions for coding agents working in this repository.
 
 ## Communication
 
