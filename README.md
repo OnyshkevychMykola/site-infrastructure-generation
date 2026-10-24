@@ -73,9 +73,3 @@ cd ~/stuff/docker && docker compose up -d --force-recreate
 ```shell
 task tf:destroy
 ```
-
-## License
-
-The MIT License (MIT)
-
-Copyright (c) 2022-2026 Dane Petersen
