@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DOCKER_DIR="$HOME/stuff/docker"
-STAGING=true
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+docker_dir="${script_dir}/docker"
+staging=true
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--production) STAGING=false; shift ;;
+		--production) staging=false; shift ;;
 		*) echo "Unknown argument: $1" >&2; exit 1 ;;
 	esac
 done
@@ -16,32 +17,80 @@ if ! docker info > /dev/null 2>&1; then
 	exit 1
 fi
 
-if ! docker compose --file "$DOCKER_DIR/docker-compose.yml" ps --status running --quiet nginx | grep -q .; then
+if ! docker compose --file "$docker_dir/docker-compose.yml" ps --status running --quiet nginx | grep -q .; then
 	echo "Error: nginx is not running. Start the stack with 'docker compose up -d' before issuing certs." >&2
 	exit 1
 fi
 
-CERTBOT_ARGS=(certonly --webroot --agree-tos --no-eff-email)
-
-if $STAGING; then
+compose=(docker compose --file "$docker_dir/docker-compose.yml")
+production_server="https://acme-v02.api.letsencrypt.org/directory"
+staging_server="https://acme-staging-v02.api.letsencrypt.org/directory"
+desired_server="$production_server"
+if $staging; then
+	desired_server="$staging_server"
 	echo "Issuing staging certificates (not trusted by browsers)."
 	echo "Run with --production once staging succeeds to get real certs."
 	echo ""
-	CERTBOT_ARGS+=(--staging --force-renewal)
-else
-	CERTBOT_ARGS+=(--force-renewal)
 fi
 
+certbot_sh() {
+	local domain="$1"
+	local script="$2"
+	"${compose[@]}" run --rm --no-deps --entrypoint sh -e "DOMAIN=${domain}" certbot -c "$script"
+}
+
+prepare_domain() {
+	local domain="$1"
+	certbot_sh "$domain" '
+		set -eu
+		live="/etc/letsencrypt/live/$DOMAIN"
+		archive="/etc/letsencrypt/archive/$DOMAIN"
+		renewal="/etc/letsencrypt/renewal/$DOMAIN.conf"
+		if [ -d "$live" ] && [ ! -L "$live/privkey.pem" ]; then
+			rm -rf "$live"
+		fi
+		if [ -f "$renewal" ] && [ ! -d "$archive" ]; then
+			rm -f "$renewal"
+		fi
+	'
+}
+
+current_server() {
+	local domain="$1"
+	certbot_sh "$domain" '
+		if [ -f "/etc/letsencrypt/renewal/$DOMAIN.conf" ]; then
+			grep -E "^server = " "/etc/letsencrypt/renewal/$DOMAIN.conf" | cut -d= -f2- | tr -d "[:space:]" || true
+		fi
+	'
+}
+
+issued=false
 {% for site_key, site in sites_available.items() %}
 echo "--- {{ site.domain }} ---"
-docker compose --file "$DOCKER_DIR/docker-compose.yml" run --rm --entrypoint certbot certbot \
-	"${CERTBOT_ARGS[@]}" \
-	--webroot-path=/var/www/html/{{ site.domain }} \
-	--email {{ email_address }} \
-	-d {{ site.domain }}
+prepare_domain "{{ site.domain }}"
+server="$(current_server "{{ site.domain }}" | tr -d "[:space:]")"
+server="${server##*https://}"
+if [[ -n "$server" ]]; then
+	server="https://${server}"
+fi
+if [[ "$server" == "$desired_server" ]]; then
+	echo "Certificate for {{ site.domain }} already issued."
+else
+	args=(certonly --webroot --agree-tos --no-eff-email --cert-name "{{ site.domain }}" --webroot-path=/var/www/html/{{ site.domain }} --email {{ email_address }} -d {{ site.domain }})
+	if $staging; then
+		args+=(--staging)
+	fi
+	if [[ -n "$server" ]]; then
+		args+=(--force-renewal)
+	fi
+	"${compose[@]}" run --rm --entrypoint certbot certbot "${args[@]}"
+	issued=true
+fi
 echo ""
 {% endfor %}
 
-echo "Reloading nginx..."
-docker compose --file "$DOCKER_DIR/docker-compose.yml" exec nginx nginx -s reload
+if $issued; then
+	echo "Reloading nginx..."
+	"${compose[@]}" exec nginx nginx -s reload
+fi
 echo "Done."

@@ -33,22 +33,18 @@ ansible/run-playbook.bash --config hosts/<hostname>.yml
 
 Ansible will install packages, configure UFW, point SSH and fail2ban at port 4444, set up the user environment (zsh, Oh My Zsh, Atuin), install Docker, and deploy the WordPress stack. Each site in `tf/sites.yml` gets a database, an admin user, permalinks, and its theme when `theme_repo` is set. The stack starts with a 30-day self-signed placeholder cert. The default droplet size is `s-1vcpu-2gb`.
 
-### 3. Enable SSL
+### 3. TLS
 
-SSH in and issue staging certs first to verify the ACME challenge works:
+The playbook issues a real Let's Encrypt certificate after WordPress is installed. A self-signed file is used only so nginx can start, and it is removed before Certbot runs. Renewal runs every 12 hours in the certbot container.
+
+To reissue manually:
 
 ```shell
 ssh -p 4444 <username>@<droplet_ip_address>
-~/stuff/issue-certs.bash
-```
-
-If staging succeeds, issue real certs:
-
-```shell
 ~/stuff/issue-certs.bash --production
 ```
 
-Certbot renewal runs automatically every 12 hours via the certbot container.
+`~/stuff/issue-certs.bash` without `--production` requests a staging certificate. A second run does nothing when the certificate already matches that mode.
 
 ### 4. Migrate from an existing host (optional)
 

@@ -102,8 +102,13 @@ services:
     profiles:
       - cli
     user: "33:33"
+    env_file: .env
     environment:
       HOME: /tmp
+      WORDPRESS_DB_HOST: mariadb:3306
+      WORDPRESS_DB_NAME: {{ wordpress_prefix }}{{ database_prefix }}{{ site_key }}
+      WORDPRESS_DB_PASSWORD: $MYSQL_PASSWORD_{{ site_key }}
+      WORDPRESS_DB_USER: $MYSQL_USER_{{ site_key }}
     volumes:
       - {{ wordpress_prefix }}{{ site_key }}:/var/www/html
     networks:

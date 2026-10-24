@@ -76,3 +76,9 @@
     cmd: /usr/bin/bash /home/{{ ssh_user }}/stuff/setup-wordpress.bash
   register: wp_setup
   changed_when: "'Installed WordPress' in wp_setup.stdout"
+
+- name: Issue TLS certificates
+  ansible.builtin.command:
+    cmd: /usr/bin/bash /home/{{ ssh_user }}/stuff/issue-certs.bash --production
+  register: issued_certs
+  changed_when: "'Successfully received certificate' in issued_certs.stdout"

@@ -17,7 +17,7 @@ wp() {
 	shift
 	docker compose --file "${docker_dir}/docker-compose.yml" run --rm --no-deps -T \
 		"wpcli_${site_key}" \
-		"$@"
+		wp "$@"
 }
 
 {% for site in site_list %}

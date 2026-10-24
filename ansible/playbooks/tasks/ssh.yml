@@ -34,24 +34,47 @@
     cmd: sshd -t
   changed_when: false
 
-- name: Mask SSH socket activation
-  ansible.builtin.command:
-    cmd: systemctl mask --now ssh.socket
-  register: ssh_socket
-  changed_when: "'Created symlink' in ssh_socket.stdout"
-  failed_when: >
-    ssh_socket.rc != 0 and
-    'does not exist' not in (ssh_socket.stderr | default(''))
-
-- name: Restart SSH
+- name: Unmask SSH socket
   ansible.builtin.systemd:
-    name: ssh
+    name: ssh.socket
+    masked: false
+  register: ssh_socket_unmask
+
+- name: Create SSH socket override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/ssh.socket.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Listen on port 4444
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ssh.socket.d/port.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Socket]
+      ListenStream=
+      ListenStream=0.0.0.0:4444
+      ListenStream=[::]:4444
+  register: ssh_socket_override
+
+- name: Restart SSH socket
+  ansible.builtin.systemd:
+    name: ssh.socket
+    daemon_reload: true
     enabled: true
     state: restarted
-  when: sshd_main.changed or sshd_dropin.changed or ssh_socket.changed
+  when: >
+    sshd_main.changed or sshd_dropin.changed or
+    ssh_socket_unmask.changed or ssh_socket_override.changed
 
 - name: Wait for SSH
   ansible.builtin.wait_for_connection:
     delay: 2
     timeout: 60
-  when: sshd_main.changed or sshd_dropin.changed or ssh_socket.changed
+  when: >
+    sshd_main.changed or sshd_dropin.changed or
+    ssh_socket_unmask.changed or ssh_socket_override.changed

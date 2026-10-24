@@ -40,13 +40,20 @@ write_files:
       ClientAliveCountMax 2
       Compression no
       AllowUsers ${username}
+  - path: /etc/systemd/system/ssh.socket.d/port.conf
+    permissions: '0644'
+    content: |
+      [Socket]
+      ListenStream=
+      ListenStream=0.0.0.0:4444
+      ListenStream=[::]:4444
 
 runcmd:
   - sed -i -E 's/^[[:space:]]*Port[[:space:]]+.*/#Port 22/' /etc/ssh/sshd_config
+  - install -d -m 0755 /run/sshd
   - sshd -t
-  - systemctl mask --now ssh.socket || true
-  - systemctl enable ssh
-  - systemctl restart ssh
+  - systemctl daemon-reload
+  - systemctl restart ssh.socket
   - chattr +i /etc/hostname
 
 power_state:

@@ -55,7 +55,7 @@
 
 - name: Download certbot SSL options
   ansible.builtin.get_url:
-    url: https://raw.githubusercontent.com/certbot/certbot/master/certbot-nginx/certbot_nginx/_internal/tls_configs/options-ssl-nginx.conf
+    url: https://raw.githubusercontent.com/certbot/certbot/main/certbot/src/certbot/_internal/plugins/nginx/tls_configs/options-ssl-nginx.conf
     dest: "/home/{{ ssh_user }}/stuff/docker/nginx/conf.d/options-ssl-nginx.conf"
     owner: "{{ ssh_user }}"
     group: "{{ ssh_user }}"
